@@ -1,14 +1,19 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
-  Gavel, Lock, Plus, RefreshCw, SlidersHorizontal, Trash2, Unlock,
+  CheckCircle2, Download, ExternalLink, EyeOff, Gavel, Lock, Plus, RefreshCw,
+  Rocket, SlidersHorizontal, Trash2, Trophy, Unlock,
 } from "lucide-react";
 import { useCurrentOrg } from "@/lib/store";
-import { getOrgJudgingOverview, saveEventRubric, unlockJudgeScore } from "@/lib/api";
+import {
+  getOrgJudgingOverview, getOrgPublishedResults, publishEventResults,
+  saveEventRubric, unlockJudgeScore, unpublishEventResults,
+} from "@/lib/api";
 import { DEFAULT_RUBRIC_CRITERIA, resolveRubric } from "@/lib/rubric";
-import type { EventRubric, JudgeScore, ProjectSubmission, RubricCriterion } from "@/lib/types";
-import { Badge, Button, Card, Empty, inputCls, Modal, PageTitle, Spinner, useRun } from "@/components/ui";
-import { fmtDate, uid } from "@/lib/utils";
+import type { EventRubric, JudgeScore, ProjectSubmission, PublishedResult, RubricCriterion } from "@/lib/types";
+import { Badge, Button, Card, Empty, Field, inputCls, Modal, PageTitle, Spinner, useRun } from "@/components/ui";
+import { downloadCsv, fmtDate, uid } from "@/lib/utils";
 
 export default function DashboardJudgingPage() {
   const org = useCurrentOrg();
@@ -17,6 +22,7 @@ export default function DashboardJudgingPage() {
   const [submissions, setSubmissions] = useState<ProjectSubmission[]>([]);
   const [rubrics, setRubrics] = useState<EventRubric[]>([]);
   const [scores, setScores] = useState<JudgeScore[]>([]);
+  const [publishedResults, setPublishedResults] = useState<PublishedResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedEvent, setSelectedEvent] = useState("all");
 
@@ -25,18 +31,29 @@ export default function DashboardJudgingPage() {
   const [editCriteria, setEditCriteria] = useState<RubricCriterion[]>([]);
   const [savingRubric, setSavingRubric] = useState(false);
 
+  // Publish Results Modal
+  const [publishEventId, setPublishEventId] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [includeDrafts, setIncludeDrafts] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+
   const load = useCallback(async () => {
     if (!org) return;
     setLoading(true);
     try {
-      const data = await getOrgJudgingOverview(org.id);
-      setSubmissions(data.submissions);
-      setRubrics(data.rubrics);
-      setScores(data.scores);
+      const [overview, pubs] = await Promise.all([
+        getOrgJudgingOverview(org.id),
+        getOrgPublishedResults(org.id).catch(() => [] as PublishedResult[]),
+      ]);
+      setSubmissions(overview.submissions);
+      setRubrics(overview.rubrics);
+      setScores(overview.scores);
+      setPublishedResults(pubs);
     } catch {
       setSubmissions([]);
       setRubrics([]);
       setScores([]);
+      setPublishedResults([]);
     } finally {
       setLoading(false);
     }
@@ -51,15 +68,52 @@ export default function DashboardJudgingPage() {
     [submissions, selectedEvent],
   );
 
+  const pubByEvent = useMemo(() => {
+    const m = new Map<string, PublishedResult>();
+    for (const pr of publishedResults) m.set(pr.eventId, pr);
+    return m;
+  }, [publishedResults]);
+
+  // Live preview of rankings inside the Publish modal
+  const publishPreviewRows = useMemo(() => {
+    if (!publishEventId) return [];
+    const evSubs = submissions.filter((s) => s.eventId === publishEventId);
+    return evSubs
+      .map((sub) => {
+        const eligible = scores.filter(
+          (sc) => sc.submissionId === sub.id && (sc.isLocked || includeDrafts),
+        );
+        if (!eligible.length) return null;
+        const avg = Math.round((eligible.reduce((a, b) => a + b.totalScore, 0) / eligible.length) * 100) / 100;
+        const maxPossible = Math.round((eligible.reduce((a, b) => a + b.maxPossible, 0) / eligible.length) * 100) / 100;
+        return {
+          submission: sub,
+          avgScore: avg,
+          maxPossible,
+          judgeCount: eligible.length,
+          lockedCount: eligible.filter((x) => x.isLocked).length,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort((a, b) => b.avgScore - a.avgScore || b.submission.checkScore - a.submission.checkScore);
+  }, [publishEventId, submissions, scores, includeDrafts]);
+
   if (!org) return null;
 
   const lockedScoresCount = scores.filter((s) => s.isLocked).length;
-  const draftScoresCount = scores.filter((s) => !s.isLocked).length;
+  const publishedEventsCount = publishedResults.filter((r) => r.isPublished).length;
 
   function openRubricEditor(eventId: string) {
     const current = resolveRubric(rubrics, eventId);
     setEditCriteria(current.map((c) => ({ ...c })));
     setRubricEventId(eventId);
+  }
+
+  function openPublishModal(eventId: string) {
+    const existing = pubByEvent.get(eventId);
+    setAnnouncement(existing?.announcement ?? "");
+    setIncludeDrafts(false);
+    setPublishEventId(eventId);
   }
 
   async function handleSaveRubric(e: React.FormEvent) {
@@ -89,6 +143,55 @@ export default function DashboardJudgingPage() {
     }
   }
 
+  async function handlePublishResults(e: React.FormEvent) {
+    e.preventDefault();
+    if (!publishEventId || !org) return;
+    const ev = org.draft.events.find((x) => x.id === publishEventId);
+    setPublishing(true);
+    try {
+      const res = await run(
+        () =>
+          publishEventResults({
+            eventId: publishEventId,
+            eventTitle: ev?.title ?? publishEventId,
+            announcement,
+            includeDrafts,
+            orgId: org.id,
+          }),
+        `Official results published for ${ev?.title ?? "event"}!`,
+      );
+      if (res) {
+        setPublishedResults((prev) => {
+          const exists = prev.some((x) => x.eventId === res.eventId);
+          return exists ? prev.map((x) => (x.eventId === res.eventId ? res : x)) : [res, ...prev];
+        });
+        setPublishEventId(null);
+      }
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  async function handleUnpublish(eventId: string, eventTitle: string) {
+    if (!org) return;
+    if (!confirm(`Hide published leaderboard for "${eventTitle}" from public visitors?`)) return;
+    const res = await run(() => unpublishEventResults(eventId, org.id), `Leaderboard unpublished for ${eventTitle}.`);
+    if (res) {
+      setPublishedResults((prev) => prev.map((x) => (x.eventId === res.eventId ? res : x)));
+    }
+  }
+
+  function exportResultCsv(pr: PublishedResult) {
+    if (!org) return;
+    downloadCsv(`${org.slug}-${pr.eventId}-leaderboard.csv`, [
+      ["Rank", "Award", "Team", "Project", "AvgScore", "MaxPossible", "Judges", "LockedJudges", "PreCheckScore", "RepoURL", "DemoURL"],
+      ...pr.rankings.map((r) => [
+        r.rank, r.awardLabel, r.teamName, r.projectTitle, r.avgScore, r.maxPossible,
+        r.judgeCount, r.lockedCount, r.checkScore, r.repoUrl, r.demoUrl,
+      ]),
+    ]);
+  }
+
   async function handleUnlock(sc: JudgeScore) {
     if (!confirm(`Unlock ${sc.judgeName}'s score (${sc.totalScore}/${sc.maxPossible}) so they can edit and re-lock it?`)) return;
     const updated = await run(() => unlockJudgeScore(sc.id), `Unlocked score for ${sc.judgeName}.`);
@@ -99,16 +202,26 @@ export default function DashboardJudgingPage() {
 
   const rubricTotalPts = editCriteria.reduce((s, c) => s + (Number(c.maxScore) || 0), 0);
   const rubricEventTitle = org.draft.events.find((e) => e.id === rubricEventId)?.title ?? "";
+  const publishEventTitle = org.draft.events.find((e) => e.id === publishEventId)?.title ?? "";
 
   return (
     <div>
       <PageTitle
-        title="Judging Oversight & Rubrics"
-        desc="Customize event scoring rubrics, monitor judge evaluations in real time, and unlock locked scores when revisions are approved."
+        title="Judging & Results Publishing"
+        desc="Customize event rubrics, monitor judge evaluations, unlock scores when approved, and publish official leaderboards to your site."
         actions={
-          <Button variant="secondary" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
-          </Button>
+          <>
+            <Link
+              href={`/o/${org.slug}/leaderboard`}
+              target="_blank"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-indigo-600 shadow-sm hover:bg-slate-50"
+            >
+              <Trophy size={15} /> Public Leaderboard <ExternalLink size={13} />
+            </Link>
+            <Button variant="secondary" onClick={() => void load()} disabled={loading}>
+              <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
+            </Button>
+          </>
         }
       />
 
@@ -118,7 +231,7 @@ export default function DashboardJudgingPage() {
           ["Submitted Projects", submissions.length],
           ["Total Evaluations", scores.length],
           ["Locked Final Scores", lockedScoresCount],
-          ["Draft Scores", draftScoresCount],
+          ["Published Leaderboards", publishedEventsCount],
         ].map(([label, val]) => (
           <Card key={String(label)} className="p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
@@ -126,6 +239,71 @@ export default function DashboardJudgingPage() {
           </Card>
         ))}
       </div>
+
+      {/* Approve & Publish Official Results Panel */}
+      <Card className="mb-5 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Trophy size={18} className="text-amber-500" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Approve &amp; Publish Official Leaderboards</h2>
+              <p className="text-xs text-slate-500">
+                Approve locked judge scores per event to publish rankings publicly at{" "}
+                <span className="font-mono text-indigo-600">/o/{org.slug}/leaderboard</span>.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {org.draft.events.map((ev) => {
+            const evSubs = submissions.filter((s) => s.eventId === ev.id);
+            const evScores = scores.filter((sc) => sc.eventId === ev.id);
+            const evLocked = evScores.filter((sc) => sc.isLocked).length;
+            const pub = pubByEvent.get(ev.id);
+            const isLive = Boolean(pub?.isPublished);
+
+            return (
+              <div key={ev.id} className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-bold text-slate-900">{ev.title}</p>
+                    {isLive ? (
+                      <Badge tone="green"><CheckCircle2 size={11} className="mr-1" /> Published</Badge>
+                    ) : (
+                      <Badge tone="slate">Unpublished</Badge>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {evSubs.length} submission{evSubs.length === 1 ? "" : "s"} · {evLocked} locked / {evScores.length} total score{evScores.length === 1 ? "" : "s"}
+                  </p>
+                  {isLive && pub && (
+                    <p className="mt-1 text-[11px] text-emerald-700">
+                      Live since {pub.publishedAt ? fmtDate(pub.publishedAt) : "now"} · {pub.rankings.length} ranked team{pub.rankings.length === 1 ? "" : "s"}
+                    </p>
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button type="button" onClick={() => openPublishModal(ev.id)} disabled={evScores.length === 0}>
+                    <Rocket size={13} /> {isLive ? "Republish Results" : "Approve & Publish"}
+                  </Button>
+                  {isLive && pub && (
+                    <>
+                      <Button type="button" variant="secondary" onClick={() => exportResultCsv(pub)}>
+                        <Download size={13} /> CSV
+                      </Button>
+                      <Button type="button" variant="secondary" onClick={() => void handleUnpublish(ev.id, ev.title)}>
+                        <EyeOff size={13} /> Unpublish
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
 
       {/* Event Rubric Configuration Bar */}
       <Card className="mb-5 p-4">
@@ -170,9 +348,6 @@ export default function DashboardJudgingPage() {
             <option key={ev.id} value={ev.id}>{ev.title}</option>
           ))}
         </select>
-        <p className="text-xs text-slate-500">
-          Leaderboard approval &amp; public publishing will appear here in Step 6.
-        </p>
       </div>
 
       {loading ? (
@@ -262,6 +437,79 @@ export default function DashboardJudgingPage() {
           })}
         </div>
       )}
+
+      {/* Approve & Publish Results Modal */}
+      <Modal
+        open={!!publishEventId}
+        onClose={() => setPublishEventId(null)}
+        title={`Approve & Publish Results · ${publishEventTitle}`}
+        wide
+      >
+        <form onSubmit={handlePublishResults} className="space-y-4">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+            Approving publishes an official ranked leaderboard publicly on your event website at{" "}
+            <strong className="font-mono">/o/{org.slug}/leaderboard</strong>.
+          </div>
+
+          <Field label="Congratulatory announcement (optional)">
+            <textarea
+              className={inputCls + " min-h-[70px]"}
+              value={announcement}
+              onChange={(e) => setAnnouncement(e.target.value)}
+              placeholder="e.g. Congratulations to all winning teams! Prize distribution starts at 4:00 PM in Main Auditorium."
+            />
+          </Field>
+
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={includeDrafts}
+              onChange={(e) => setIncludeDrafts(e.target.checked)}
+            />
+            Include unlocked draft judge scores (by default, only locked final scores count)
+          </label>
+
+          {/* Live Standings Preview */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+              Preview Official Standings ({publishPreviewRows.length} team{publishPreviewRows.length === 1 ? "" : "s"})
+            </p>
+            {publishPreviewRows.length === 0 ? (
+              <p className="text-xs text-red-600">
+                No {includeDrafts ? "judge scores" : "locked judge scores"} found for this event yet. Have judges lock their scores (or check the draft option above).
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-200 rounded-lg bg-white ring-1 ring-slate-200">
+                {publishPreviewRows.map((row, idx) => (
+                  <div key={row.submission.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 font-mono text-[11px] font-bold text-white">
+                        #{idx + 1}
+                      </span>
+                      <div>
+                        <p className="font-bold text-slate-900">{row.submission.teamName} — {row.submission.title}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {row.judgeCount} judge{row.judgeCount === 1 ? "" : "s"} ({row.lockedCount} locked) · Pre-Check {row.submission.checkScore}/100
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-bold text-indigo-700">
+                      {row.avgScore} / {row.maxPossible}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setPublishEventId(null)}>Cancel</Button>
+            <Button type="submit" disabled={publishing || publishPreviewRows.length === 0}>
+              <Rocket size={14} /> {publishing ? "Publishing…" : "Approve & Publish Leaderboard"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Custom Event Rubric Modal */}
       <Modal

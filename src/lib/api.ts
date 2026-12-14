@@ -8,9 +8,9 @@ import { SECTION_META } from "./schemas";
 import { PLAN_LIMITS } from "./types";
 import type {
   AvailabilityMode, Branding, CheckLevel, EventRubric, FooterConfig, JudgeInviteCheck, JudgeScore,
-  JudgeWorkbenchData, Member, Org, OrgEvent, OrgJudgingOverview, Plan, PortalParticipant, PortalSession,
-  PreEvalReport, ProjectSubmission, ProposalStatus, Registration, RubricCriterion, Section, SectionType,
-  Snapshot, TeamMatchingProfile, TeamMatchingState, TeamProposal, TeamRole,
+  JudgeWorkbenchData, LeaderboardEntry, Member, Org, OrgEvent, OrgJudgingOverview, Plan, PortalParticipant,
+  PortalSession, PreEvalReport, ProjectSubmission, ProposalStatus, PublishedResult, Registration,
+  RubricCriterion, Section, SectionType, Snapshot, TeamMatchingProfile, TeamMatchingState, TeamProposal, TeamRole,
 } from "./types";
 import { compressImage, slugify, uid, validateSlug } from "./utils";
 import { getStore, patchOrg, refresh } from "./store";
@@ -589,6 +589,80 @@ export async function saveEventRubric(eventId: string, criteria: RubricCriterion
 export async function unlockJudgeScore(scoreId: string): Promise<JudgeScore> {
   const r = unwrap(await supabase.rpc("ef_unlock_judge_score", { p_score_id: scoreId }));
   return mapJudgeScore(r);
+}
+
+// ---------------------------------------------------------------- published results & leaderboard (Step 6)
+function mapPublishedResult(r: any): PublishedResult {
+  const rawRankings = Array.isArray(r.rankings) ? r.rankings : [];
+  const rankings: LeaderboardEntry[] = rawRankings.map((x: any, idx: number) => ({
+    rank: Number(x.rank ?? idx + 1),
+    submissionId: String(x.submission_id ?? x.submissionId ?? ""),
+    registrationId: String(x.registration_id ?? x.registrationId ?? ""),
+    teamName: String(x.team_name ?? x.teamName ?? ""),
+    projectTitle: String(x.project_title ?? x.projectTitle ?? ""),
+    tagline: String(x.tagline ?? ""),
+    repoUrl: String(x.repo_url ?? x.repoUrl ?? ""),
+    demoUrl: String(x.demo_url ?? x.demoUrl ?? ""),
+    techStack: Array.isArray(x.tech_stack) ? x.tech_stack : Array.isArray(x.techStack) ? x.techStack : [],
+    avgScore: Number(x.avg_score ?? x.avgScore ?? 0),
+    maxPossible: Number(x.max_possible ?? x.maxPossible ?? 100),
+    judgeCount: Number(x.judge_count ?? x.judgeCount ?? 0),
+    lockedCount: Number(x.locked_count ?? x.lockedCount ?? 0),
+    checkScore: Number(x.check_score ?? x.checkScore ?? 0),
+    awardLabel: String(x.award_label ?? x.awardLabel ?? "Finalist"),
+  }));
+  return {
+    id: r.id,
+    orgId: r.org_id,
+    eventId: r.event_id,
+    eventTitle: r.event_title,
+    isPublished: Boolean(r.is_published),
+    publishedAt: r.published_at ?? null,
+    publishedBy: r.published_by ?? null,
+    announcement: r.announcement ?? "",
+    rankings,
+    updatedAt: r.updated_at ?? r.published_at ?? new Date().toISOString(),
+  };
+}
+
+export async function getOrgPublishedResults(orgId?: string): Promise<PublishedResult[]> {
+  const id = orgId ?? activeOrg().id;
+  const rows = unwrap(await supabase.rpc("ef_org_published_results", { p_org_id: id })) as any[];
+  if (!Array.isArray(rows)) return [];
+  return rows.map(mapPublishedResult);
+}
+
+export async function publishEventResults(i: {
+  eventId: string;
+  eventTitle: string;
+  announcement: string;
+  includeDrafts: boolean;
+  orgId?: string;
+}): Promise<PublishedResult> {
+  const id = i.orgId ?? activeOrg().id;
+  const r = unwrap(await supabase.rpc("ef_publish_event_results", {
+    p_org_id: id,
+    p_event_id: i.eventId,
+    p_event_title: i.eventTitle,
+    p_announcement: i.announcement.trim(),
+    p_include_drafts: i.includeDrafts,
+  }));
+  return mapPublishedResult(r);
+}
+
+export async function unpublishEventResults(eventId: string, orgId?: string): Promise<PublishedResult> {
+  const id = orgId ?? activeOrg().id;
+  const r = unwrap(await supabase.rpc("ef_unpublish_event_results", {
+    p_org_id: id,
+    p_event_id: eventId,
+  }));
+  return mapPublishedResult(r);
+}
+
+export async function getPublicLeaderboard(slug: string): Promise<PublishedResult[]> {
+  const rows = unwrap(await supabase.rpc("ef_public_leaderboard", { p_slug: slug })) as any[];
+  if (!Array.isArray(rows)) return [];
+  return rows.map(mapPublishedResult);
 }
 
 // ---------------------------------------------------------------- branding & site (draft)

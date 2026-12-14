@@ -1,6 +1,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { LogIn, Menu, UserCheck, X } from "lucide-react";
+import { LogIn, Menu, Trophy, UserCheck, X } from "lucide-react";
 import type { Section, Snapshot } from "@/lib/types";
 import { themeVars } from "@/lib/theme";
 import { PLATFORM_NAME } from "@/lib/config";
@@ -39,6 +39,9 @@ function Navbar() {
         </SLink>
         <nav className="hidden items-center gap-1 lg:flex">
           {items.map((s) => <SLink key={s.id} href={`#${map.get(s.id)}`} className="rounded-site px-3 py-2 text-sm font-medium text-site-muted transition hover:bg-site-fg/5 hover:text-site-fg">{s.navLabel}</SLink>)}
+          <SLink href="/leaderboard" className="inline-flex items-center gap-1 rounded-site px-3 py-2 text-sm font-medium text-site-muted transition hover:bg-site-fg/5 hover:text-site-fg">
+            <Trophy size={14} className="text-site-primary" /> Results
+          </SLink>
         </nav>
         <div className="flex items-center gap-2">
           <SLink
@@ -54,6 +57,7 @@ function Navbar() {
       {open && (
         <div className="border-t border-site-fg/10 bg-site-bg px-4 pb-4 lg:hidden" onClick={() => setOpen(false)}>
           {items.map((s) => <SLink key={s.id} href={`#${map.get(s.id)}`} className="block rounded-site px-3 py-2.5 text-sm font-medium text-site-fg hover:bg-site-fg/5">{s.navLabel}</SLink>)}
+          <SLink href="/leaderboard" className="block rounded-site px-3 py-2.5 text-sm font-medium text-site-fg hover:bg-site-fg/5">Results &amp; Leaderboard</SLink>
           <div className="mt-2 grid gap-2">
             <SLink href={signedIn ? "/portal" : "/login"} className="block rounded-site border border-site-fg/20 px-3 py-2.5 text-center text-sm font-semibold text-site-fg">
               {signedIn ? "My Portal" : "Participant & Judge Sign in"}
@@ -82,6 +86,7 @@ function Footer() {
           <h4 className="mb-3 font-heading text-sm font-bold uppercase tracking-wider text-site-fg">Explore</h4>
           <ul className="space-y-1.5 text-sm">
             {items.map((s) => <li key={s.id}><SLink href={`#${map.get(s.id)}`} className="text-site-muted hover:text-site-primary">{s.navLabel}</SLink></li>)}
+            <li><SLink href="/leaderboard" className="text-site-muted hover:text-site-primary">Results &amp; Leaderboard</SLink></li>
             <li><SLink href="/login" className="text-site-muted hover:text-site-primary">Participant Sign in</SLink></li>
             <li><SLink href="/login?tab=judge" className="text-site-muted hover:text-site-primary">Judge Console Login</SLink></li>
           </ul>

@@ -307,6 +307,37 @@ export interface OrgJudgingOverview {
   scores: JudgeScore[];
 }
 
+export interface LeaderboardEntry {
+  rank: number;
+  submissionId: string;
+  registrationId: string;
+  teamName: string;
+  projectTitle: string;
+  tagline: string;
+  repoUrl: string;
+  demoUrl: string;
+  techStack: string[];
+  avgScore: number;
+  maxPossible: number;
+  judgeCount: number;
+  lockedCount: number;
+  checkScore: number;
+  awardLabel: string;
+}
+
+export interface PublishedResult {
+  id: string;
+  orgId: string;
+  eventId: string;
+  eventTitle: string;
+  isPublished: boolean;
+  publishedAt?: string | null;
+  publishedBy?: string | null;
+  announcement: string;
+  rankings: LeaderboardEntry[];
+  updatedAt: string;
+}
+
 export interface Org {
   id: string;
   slug: string;
