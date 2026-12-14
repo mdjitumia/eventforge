@@ -8,7 +8,7 @@ import { SECTION_META } from "./schemas";
 import { PLAN_LIMITS } from "./types";
 import type {
   Branding, FooterConfig, JudgeInviteCheck, Member, Org, OrgEvent, Plan,
-  PortalSession, Registration, Section, SectionType, Snapshot, TeamRole,
+  PortalParticipant, PortalSession, Registration, Section, SectionType, Snapshot, TeamRole,
 } from "./types";
 import { compressImage, slugify, uid, validateSlug } from "./utils";
 import { getStore, patchOrg, refresh } from "./store";
@@ -242,6 +242,48 @@ export async function getPortalSession(slug: string): Promise<PortalSession | nu
           studentId: raw.participant.student_id ?? "",
         }
       : null,
+  };
+}
+
+export async function getMyRegistrations(slug: string): Promise<Registration[]> {
+  const rows = unwrap(await supabase.rpc("ef_my_registrations", { p_slug: slug })) as any[];
+  if (!Array.isArray(rows)) return [];
+  return rows.map((r) => ({
+    id: r.id,
+    eventId: r.event_id,
+    eventTitle: r.event_title,
+    teamName: r.team_name,
+    members: Array.isArray(r.members) ? r.members : [],
+    paymentMethod: r.payment_method ?? "",
+    senderNumber: r.sender_number ?? "",
+    txnId: r.txn_id ?? "",
+    amount: Number(r.amount ?? 0),
+    status: r.status,
+    ticketCode: r.ticket_code ?? undefined,
+    checkedInAt: r.checked_in_at ?? undefined,
+    checkedInBy: r.checked_in_by ?? undefined,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function updateParticipantProfile(slug: string, i: {
+  name: string; phone: string; institution: string; studentId: string;
+}): Promise<PortalParticipant> {
+  if (i.name.trim().length < 2) fail("Full name must be at least 2 characters.");
+  const r = unwrap(await supabase.rpc("ef_update_participant_profile", {
+    p_slug: slug,
+    p_name: i.name.trim(),
+    p_phone: i.phone.trim(),
+    p_institution: i.institution.trim(),
+    p_student_id: i.studentId.trim(),
+  }));
+  return {
+    id: r.id,
+    name: r.name,
+    email: r.email,
+    phone: r.phone ?? "",
+    institution: r.institution ?? "",
+    studentId: r.student_id ?? "",
   };
 }
 

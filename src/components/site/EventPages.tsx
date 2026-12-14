@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
-import { CalendarDays, CheckCircle2, Clock, Gift, MapPin, Plus, Trash2, Trophy, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarDays, CheckCircle2, Clock, Gift, MapPin, Plus, Ticket, Trash2, Trophy, Users } from "lucide-react";
 import type { Member, OrgEvent } from "@/lib/types";
-import { submitRegistration } from "@/lib/api";
+import { getPortalSession, submitRegistration } from "@/lib/api";
+import { useAuthUser } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Img, SLink, useSite } from "./ctx";
 import { useRun } from "@/components/ui";
@@ -70,6 +71,7 @@ const Lbl = ({ t, children }: { t: string; children: React.ReactNode }) => <labe
 
 export function RegisterForm({ event: e }: { event: OrgEvent }) {
   const { slug, preview } = useSite();
+  const authUser = useAuthUser();
   const run = useRun();
   const [team, setTeam] = useState("");
   const [members, setMembers] = useState<Member[]>([blankMember()]);
@@ -80,6 +82,33 @@ export function RegisterForm({ event: e }: { event: OrgEvent }) {
   const [busy, setBusy] = useState(false);
   const setM = (i: number, k: keyof Member, v: string) => setMembers(members.map((m, j) => (j === i ? { ...m, [k]: v } : m)));
 
+  // Auto-prefill leader details when a signed-in participant opens the form
+  useEffect(() => {
+    if (!authUser || preview) return;
+    let active = true;
+    void getPortalSession(slug)
+      .then((sess) => {
+        if (!active || !sess) return;
+        setMembers((prev) => {
+          if (prev.length === 0) return prev;
+          const first = prev[0];
+          if (first.name || first.email) return prev;
+          return [
+            {
+              name: sess.participant?.name || sess.staffName || "",
+              email: sess.email || "",
+              phone: sess.participant?.phone || "",
+              institution: sess.participant?.institution || "",
+              studentId: sess.participant?.studentId || "",
+            },
+            ...prev.slice(1),
+          ];
+        });
+      })
+      .catch(() => { /* ignore */ });
+    return () => { active = false; };
+  }, [authUser, preview, slug]);
+
   if (preview) return <div className="rounded-site border border-site-fg/10 bg-site-surface p-8 text-center text-site-muted">Registration is disabled in draft preview. Publish the site to test it.</div>;
   if (!e.registrationOpen) return <div className="rounded-site border border-site-fg/10 bg-site-surface p-8 text-center text-site-muted">Registration for this event is closed.</div>;
   if (done) {
@@ -87,8 +116,20 @@ export function RegisterForm({ event: e }: { event: OrgEvent }) {
       <div className="rounded-site border border-site-primary/40 bg-site-surface p-8 text-center shadow-lg">
         <CheckCircle2 size={44} className="mx-auto text-site-primary" />
         <h2 className="mt-3 font-heading text-2xl font-bold text-site-fg">Registration received</h2>
-        <p className="mt-1 text-site-muted">Your registration ID is <span className="font-mono font-semibold text-site-fg">{done}</span>. The organizers will verify it and contact you by email.</p>
-        <div className="mt-5"><SLink href={`/events/${e.slug}`} className="rounded-site bg-site-primary px-5 py-2.5 text-sm font-semibold text-site-ink">Back to event</SLink></div>
+        <p className="mt-1 text-site-muted">
+          Your registration ID is <span className="font-mono font-semibold text-site-fg">{done}</span>. Once the organizers verify your registration, your QR entry pass will unlock in the Participant Portal.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+          <SLink
+            href={authUser ? "/portal" : "/login"}
+            className="inline-flex items-center gap-1.5 rounded-site bg-site-primary px-5 py-2.5 text-sm font-semibold text-site-ink hover:opacity-90"
+          >
+            <Ticket size={15} /> {authUser ? "View Status & QR Pass in Portal" : "Sign in to Track Status & QR Pass"}
+          </SLink>
+          <SLink href={`/events/${e.slug}`} className="rounded-site border border-site-fg/20 px-5 py-2.5 text-sm font-semibold text-site-fg hover:bg-site-fg/5">
+            Back to event
+          </SLink>
+        </div>
       </div>
     );
   }

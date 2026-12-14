@@ -104,6 +104,9 @@ export interface Registration {
   txnId: string;
   amount: number;
   status: "pending" | "verified" | "rejected";
+  ticketCode?: string;
+  checkedInAt?: string;
+  checkedInBy?: string;
   createdAt: string;
 }
 

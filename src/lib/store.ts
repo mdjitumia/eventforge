@@ -46,9 +46,20 @@ function ok(r: { data: any; error: { message: string } | null }): any {
 }
 
 const mapReg = (r: any): Registration => ({
-  id: r.id, eventId: r.event_id, eventTitle: r.event_title, teamName: r.team_name, members: r.members,
-  paymentMethod: r.payment_method, senderNumber: r.sender_number, txnId: r.txn_id, amount: r.amount,
-  status: r.status, createdAt: r.created_at,
+  id: r.id,
+  eventId: r.event_id,
+  eventTitle: r.event_title,
+  teamName: r.team_name,
+  members: r.members,
+  paymentMethod: r.payment_method,
+  senderNumber: r.sender_number,
+  txnId: r.txn_id,
+  amount: r.amount,
+  status: r.status,
+  ticketCode: r.ticket_code ?? undefined,
+  checkedInAt: r.checked_in_at ?? undefined,
+  checkedInBy: r.checked_in_by ?? undefined,
+  createdAt: r.created_at,
 });
 
 const mapInvite = (i: any): OrgInvite => ({
