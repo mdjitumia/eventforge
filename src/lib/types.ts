@@ -107,6 +107,50 @@ export interface Registration {
   createdAt: string;
 }
 
+export type TeamRole = "organizer" | "judge" | "volunteer";
+
+export interface OrgInvite {
+  id: string;
+  orgId: string;
+  email: string;
+  name: string;
+  role: TeamRole;
+  assignedEvents: string[];
+  status: "pending" | "accepted" | "revoked";
+  acceptedUserId?: string;
+  createdAt: string;
+  acceptedAt?: string;
+}
+
+export interface PortalParticipant {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  institution: string;
+  studentId: string;
+}
+
+export interface PortalSession {
+  orgId: string;
+  userId: string;
+  email: string;
+  staffRole: "owner" | TeamRole | null;
+  staffName: string | null;
+  assignedEvents: string[];
+  isParticipant: boolean;
+  registrationCount: number;
+  participant: PortalParticipant | null;
+}
+
+export interface JudgeInviteCheck {
+  invited: boolean;
+  status?: "pending" | "accepted";
+  role?: "owner" | TeamRole;
+  name?: string;
+  reason?: string;
+}
+
 export interface Org {
   id: string;
   slug: string;
@@ -120,6 +164,7 @@ export interface Org {
   draft: Snapshot;
   published?: Snapshot;
   registrations: Registration[];
+  invites: OrgInvite[];
 }
 
 export interface AuditEntry {

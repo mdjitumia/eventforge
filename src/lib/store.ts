@@ -1,18 +1,19 @@
 "use client";
 import { useEffect, useSyncExternalStore } from "react";
 import { supabase } from "./supabase";
-import type { AuditEntry, DB, Org, Registration, Snapshot } from "./types";
+import type { AuditEntry, DB, Org, OrgInvite, Registration, Snapshot } from "./types";
 
 /**
  * Supabase-backed store. Same hook names as the old mock (useDB, useCurrentOrg, ...),
  * so pages need almost no change. Writes live in api.ts.
  */
 export interface LiveOrg { id: string; slug: string; name: string }
-interface Store { ready: boolean; db: DB; pub: Record<string, Org | null>; live: LiveOrg[] }
+export interface AuthUser { id: string; email: string }
+interface Store { ready: boolean; db: DB; pub: Record<string, Org | null>; live: LiveOrg[]; authUser: AuthUser | null }
 
 const NO_SNAPSHOT = {} as Snapshot;
 const EMPTY_DB: DB = { orgs: [], audit: [], session: null };
-const SERVER: Store = { ready: false, db: EMPTY_DB, pub: {}, live: [] };
+const SERVER: Store = { ready: false, db: EMPTY_DB, pub: {}, live: [], authUser: null };
 
 let store: Store = SERVER;
 let started = false;
@@ -50,6 +51,19 @@ const mapReg = (r: any): Registration => ({
   status: r.status, createdAt: r.created_at,
 });
 
+const mapInvite = (i: any): OrgInvite => ({
+  id: i.id,
+  orgId: i.org_id,
+  email: i.email,
+  name: i.name,
+  role: i.role,
+  assignedEvents: Array.isArray(i.assigned_events) ? i.assigned_events : [],
+  status: i.status,
+  acceptedUserId: i.accepted_user_id ?? undefined,
+  createdAt: i.created_at,
+  acceptedAt: i.accepted_at ?? undefined,
+});
+
 const mapAudit = (a: any): AuditEntry => ({
   id: a.id, at: a.at, actor: a.actor, orgId: a.org_id ?? undefined, orgName: a.org_name ?? undefined,
   action: a.action, detail: a.detail,
@@ -59,18 +73,20 @@ const mapAudit = (a: any): AuditEntry => ({
 async function loadOrgAdmin(uid: string): Promise<DB> {
   const o = ok(await supabase.from("organizations").select("*").eq("owner_id", uid).maybeSingle());
   if (!o) return EMPTY_DB;
-  const [d, m, r] = await Promise.all([
+  const [d, m, r, inv] = await Promise.all([
     supabase.from("org_drafts").select("draft").eq("org_id", o.id).single(),
     supabase.from("org_members").select("name,email").eq("org_id", o.id).eq("role", "owner").single(),
     supabase.from("registrations").select("*").eq("org_id", o.id).order("created_at", { ascending: false }),
+    supabase.from("org_invites").select("*").eq("org_id", o.id).order("created_at", { ascending: false }),
   ]);
   const draft = ok(d).draft as Snapshot;
   const owner = ok(m);
   const regs = (ok(r) as any[]).map(mapReg);
+  const invites = inv.error ? [] : (inv.data as any[]).map(mapInvite);
   const org: Org = {
     id: o.id, slug: o.slug, owner: { name: owner.name, email: owner.email }, plan: o.plan, status: o.status,
     createdAt: o.created_at, publishedAt: o.published_at ?? undefined, version: o.version, visits: o.visits,
-    draft, published: o.published ?? undefined, registrations: regs,
+    draft, published: o.published ?? undefined, registrations: regs, invites,
   };
   return { orgs: [org], audit: [], session: { role: "org", orgId: org.id } };
 }
@@ -88,6 +104,7 @@ async function loadSuper(): Promise<DB> {
     draft: { site: { branding: { orgName: x.org_name } }, events: stub(x.events_count) } as any,
     published: x.is_published ? ({} as Snapshot) : undefined,
     registrations: stub(x.registrations_count),
+    invites: [],
   }));
   return { orgs, audit: (ok(au) as any[]).map(mapAudit), session: { role: "super" } };
 }
@@ -95,12 +112,15 @@ async function loadSuper(): Promise<DB> {
 async function doRefresh() {
   try {
     const { data: { session } } = await supabase.auth.getSession();
+    const authUser: AuthUser | null = session?.user
+      ? { id: session.user.id, email: (session.user.email ?? "").toLowerCase() }
+      : null;
     let db: DB = EMPTY_DB;
     if (session) {
       const adm = ok(await supabase.from("platform_admins").select("user_id").eq("user_id", session.user.id).maybeSingle());
       db = adm ? await loadSuper() : await loadOrgAdmin(session.user.id);
     }
-    set({ ready: true, db });
+    set({ ready: true, db, authUser });
   } catch (e) {
     console.error("refresh failed", e);
     set({ ready: true });
@@ -132,7 +152,7 @@ export async function loadPublicOrg(slug: string) {
   const org: Org | null = o ? {
     id: o.id, slug: o.slug, owner: { name: "", email: "" }, plan: o.plan, status: o.status,
     createdAt: o.created_at, publishedAt: o.published_at ?? undefined, version: o.version, visits: o.visits,
-    draft: o.published ?? NO_SNAPSHOT, published: o.published ?? undefined, registrations: [],
+    draft: o.published ?? NO_SNAPSHOT, published: o.published ?? undefined, registrations: [], invites: [],
   } : null;
   set({ pub: { ...store.pub, [slug]: org } });
 }
@@ -148,6 +168,7 @@ export const useDB = () => useStore().db;
 /** true once the first sign-in check has finished (replaces the old "hydrated" flag). */
 export const useMounted = () => useStore().ready;
 export const useSession = () => useStore().db.session;
+export const useAuthUser = () => useStore().authUser;
 
 export function useCurrentOrg(): Org | null {
   const { db } = useStore();

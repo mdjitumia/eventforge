@@ -20,7 +20,7 @@ export function useHref() {
     if (/^(https?:|mailto:|tel:)/i.test(l)) return l;
     const q = preview ? "?preview=1" : "";
     if (l.startsWith("#")) return `/o/${slug}${q}${l}`;
-    if (l.startsWith("/")) return `/o/${slug}${l}${q}`;
+    if (l.startsWith("/")) return `/o/${slug}${l}${preview ? (l.includes("?") ? "&preview=1" : "?preview=1") : ""}`;
     return `https://${l}`;
   };
 }

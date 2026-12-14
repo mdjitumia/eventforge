@@ -6,7 +6,10 @@ import { supabase } from "./supabase";
 import { baseTemplate, DEFAULT_THEME } from "./seed";
 import { SECTION_META } from "./schemas";
 import { PLAN_LIMITS } from "./types";
-import type { Branding, FooterConfig, Member, Org, OrgEvent, Plan, Registration, Section, SectionType, Snapshot } from "./types";
+import type {
+  Branding, FooterConfig, JudgeInviteCheck, Member, Org, OrgEvent, Plan,
+  PortalSession, Registration, Section, SectionType, Snapshot, TeamRole,
+} from "./types";
 import { compressImage, slugify, uid, validateSlug } from "./utils";
 import { getStore, patchOrg, refresh } from "./store";
 
@@ -90,6 +93,156 @@ export async function loginSuper(emailIn: string, password: string) {
 export async function logout() {
   await supabase.auth.signOut();
   await refresh();
+}
+
+export async function requestPasswordReset(emailIn: string) {
+  const email = emailIn.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) fail("Enter a valid email address.");
+  const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined;
+  const { error } = await supabase.auth.resetPasswordForEmail(email, redirectTo ? { redirectTo } : undefined);
+  if (error) fail(error.message);
+}
+
+export async function completePasswordReset(newPassword: string) {
+  if (newPassword.length < 8) fail("Password must be at least 8 characters.");
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) fail(error.message);
+}
+
+// ---------------------------------------------------------------- team & judge invites (Owner)
+export async function inviteTeamMember(i: { name: string; email: string; role: TeamRole; assignedEvents: string[] }): Promise<string> {
+  activeOrg();
+  const email = i.email.trim().toLowerCase();
+  if (i.name.trim().length < 2) fail("Name must be at least 2 characters.");
+  if (!/^\S+@\S+\.\S+$/.test(email)) fail("Enter a valid email address.");
+  const id = unwrap(await supabase.rpc("ef_invite_member", {
+    p_email: email,
+    p_name: i.name.trim(),
+    p_role: i.role,
+    p_assigned_events: i.assignedEvents,
+  })) as string;
+  await refresh();
+  return id;
+}
+
+export async function updateTeamMemberRole(inviteId: string, role: TeamRole, assignedEvents: string[]) {
+  activeOrg();
+  unwrap(await supabase.rpc("ef_update_member_role", {
+    p_invite_id: inviteId,
+    p_role: role,
+    p_assigned_events: assignedEvents,
+  }));
+  await refresh();
+}
+
+export async function removeTeamMember(inviteId: string) {
+  activeOrg();
+  unwrap(await supabase.rpc("ef_remove_team_member", { p_invite_id: inviteId }));
+  await refresh();
+}
+
+// ---------------------------------------------------------------- organization portal auth (Participant + Invited Judge)
+export async function checkOrgInvite(slug: string, emailIn: string): Promise<JudgeInviteCheck> {
+  const email = emailIn.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) fail("Enter a valid email address.");
+  return unwrap(await supabase.rpc("ef_check_org_invite", { p_slug: slug, p_email: email })) as JudgeInviteCheck;
+}
+
+export async function signupPortalParticipant(slug: string, i: {
+  name: string; email: string; password: string; phone?: string; institution?: string; studentId?: string;
+}) {
+  const email = i.email.trim().toLowerCase();
+  if (i.name.trim().length < 2) fail("Full name must be at least 2 characters.");
+  if (!/^\S+@\S+\.\S+$/.test(email)) fail("Enter a valid email address.");
+  if (i.password.length < 8) fail("Password must be at least 8 characters.");
+
+  const { data, error } = await supabase.auth.signUp({ email, password: i.password });
+  if (error) fail(error.message);
+  if (!data.session) fail("Email confirmation is ON in Supabase. Turn off 'Confirm email' (Authentication > Providers > Email) while developing.");
+
+  unwrap(await supabase.rpc("ef_register_portal_participant", {
+    p_slug: slug,
+    p_name: i.name.trim(),
+    p_phone: (i.phone ?? "").trim(),
+    p_institution: (i.institution ?? "").trim(),
+    p_student_id: (i.studentId ?? "").trim(),
+  }));
+  await refresh();
+}
+
+export async function loginPortalParticipant(slug: string, emailIn: string, password: string) {
+  const email = emailIn.trim().toLowerCase();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) fail("Wrong email or password.");
+  unwrap(await supabase.rpc("ef_register_portal_participant", { p_slug: slug }));
+  await refresh();
+}
+
+export async function activateInvitedJudge(slug: string, emailIn: string, password: string) {
+  const email = emailIn.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) fail("Enter a valid email address.");
+  if (password.length < 8) fail("Password must be at least 8 characters.");
+
+  const check = await checkOrgInvite(slug, email);
+  if (!check.invited) fail("This email has not been invited as a Judge or Staff for this organization.");
+
+  const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) {
+    if (/already registered/i.test(error.message)) {
+      fail("An account with this email already exists. Switch to 'Sign in with password' to accept your invite.");
+    }
+    fail(error.message);
+  }
+  if (!data.session) fail("Email confirmation is ON in Supabase. Turn off 'Confirm email' (Authentication > Providers > Email) while developing.");
+
+  unwrap(await supabase.rpc("ef_accept_org_invite", { p_slug: slug }));
+  await refresh();
+}
+
+export async function loginInvitedJudge(slug: string, emailIn: string, password: string): Promise<{ role: string; name: string }> {
+  const email = emailIn.trim().toLowerCase();
+  const check = await checkOrgInvite(slug, email);
+  if (!check.invited) fail("This email has not been invited as a Judge or Staff for this organization.");
+
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) fail("Wrong email or password.");
+
+  try {
+    const res = unwrap(await supabase.rpc("ef_accept_org_invite", { p_slug: slug })) as { role: string; name: string };
+    await refresh();
+    return res;
+  } catch (e) {
+    await supabase.auth.signOut();
+    await refresh();
+    throw e;
+  }
+}
+
+export async function getPortalSession(slug: string): Promise<PortalSession | null> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return null;
+  const raw = unwrap(await supabase.rpc("ef_get_portal_session", { p_slug: slug }));
+  if (!raw) return null;
+  return {
+    orgId: raw.org_id,
+    userId: raw.user_id,
+    email: raw.email,
+    staffRole: raw.staff_role ?? null,
+    staffName: raw.staff_name ?? null,
+    assignedEvents: Array.isArray(raw.assigned_events) ? raw.assigned_events : [],
+    isParticipant: !!raw.is_participant,
+    registrationCount: Number(raw.registration_count ?? 0),
+    participant: raw.participant
+      ? {
+          id: raw.participant.id,
+          name: raw.participant.name,
+          email: raw.participant.email,
+          phone: raw.participant.phone ?? "",
+          institution: raw.participant.institution ?? "",
+          studentId: raw.participant.student_id ?? "",
+        }
+      : null,
+  };
 }
 
 // ---------------------------------------------------------------- branding & site (draft)

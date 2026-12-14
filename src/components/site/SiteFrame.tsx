@@ -1,9 +1,10 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { Menu, X } from "lucide-react";
+import { LogIn, Menu, UserCheck, X } from "lucide-react";
 import type { Section, Snapshot } from "@/lib/types";
 import { themeVars } from "@/lib/theme";
 import { PLATFORM_NAME } from "@/lib/config";
+import { useAuthUser } from "@/lib/store";
 import { Img, SiteCtx, SLink, useSite } from "./ctx";
 import { SectionRenderer } from "./sections";
 
@@ -20,12 +21,15 @@ export function anchors(sections: Section[]) {
 }
 
 function Navbar() {
-  const { snapshot } = useSite();
+  const { snapshot, interactive } = useSite();
+  const authUser = useAuthUser();
   const { branding, sections } = snapshot.site;
   const [open, setOpen] = useState(false);
   const map = anchors(sections);
   const items = sections.filter((s) => s.visible && s.navLabel);
   const firstOpen = snapshot.events.find((e) => e.registrationOpen);
+  const signedIn = interactive && !!authUser;
+
   return (
     <header className="sticky top-0 z-40 border-b border-site-fg/10 bg-site-bg/85 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
@@ -37,6 +41,12 @@ function Navbar() {
           {items.map((s) => <SLink key={s.id} href={`#${map.get(s.id)}`} className="rounded-site px-3 py-2 text-sm font-medium text-site-muted transition hover:bg-site-fg/5 hover:text-site-fg">{s.navLabel}</SLink>)}
         </nav>
         <div className="flex items-center gap-2">
+          <SLink
+            href={signedIn ? "/portal" : "/login"}
+            className="hidden items-center gap-1.5 rounded-site border border-site-fg/20 px-3.5 py-2 text-sm font-semibold text-site-fg transition hover:bg-site-fg/5 sm:inline-flex"
+          >
+            {signedIn ? <><UserCheck size={15} /> Portal</> : <><LogIn size={15} /> Sign in</>}
+          </SLink>
           {firstOpen && <SLink href={`/register/${firstOpen.slug}`} className="hidden rounded-site bg-site-primary px-4 py-2 text-sm font-semibold text-site-ink hover:opacity-90 sm:inline-flex">Register</SLink>}
           <button className="rounded-site p-2 text-site-fg lg:hidden" onClick={() => setOpen(!open)} aria-label="Menu">{open ? <X size={22} /> : <Menu size={22} />}</button>
         </div>
@@ -44,7 +54,12 @@ function Navbar() {
       {open && (
         <div className="border-t border-site-fg/10 bg-site-bg px-4 pb-4 lg:hidden" onClick={() => setOpen(false)}>
           {items.map((s) => <SLink key={s.id} href={`#${map.get(s.id)}`} className="block rounded-site px-3 py-2.5 text-sm font-medium text-site-fg hover:bg-site-fg/5">{s.navLabel}</SLink>)}
-          {firstOpen && <SLink href={`/register/${firstOpen.slug}`} className="mt-2 block rounded-site bg-site-primary px-3 py-2.5 text-center text-sm font-semibold text-site-ink">Register</SLink>}
+          <div className="mt-2 grid gap-2">
+            <SLink href={signedIn ? "/portal" : "/login"} className="block rounded-site border border-site-fg/20 px-3 py-2.5 text-center text-sm font-semibold text-site-fg">
+              {signedIn ? "My Portal" : "Participant & Judge Sign in"}
+            </SLink>
+            {firstOpen && <SLink href={`/register/${firstOpen.slug}`} className="block rounded-site bg-site-primary px-3 py-2.5 text-center text-sm font-semibold text-site-ink">Register</SLink>}
+          </div>
         </div>
       )}
     </header>
@@ -65,7 +80,11 @@ function Footer() {
         </div>
         <div>
           <h4 className="mb-3 font-heading text-sm font-bold uppercase tracking-wider text-site-fg">Explore</h4>
-          <ul className="space-y-1.5 text-sm">{items.map((s) => <li key={s.id}><SLink href={`#${map.get(s.id)}`} className="text-site-muted hover:text-site-primary">{s.navLabel}</SLink></li>)}</ul>
+          <ul className="space-y-1.5 text-sm">
+            {items.map((s) => <li key={s.id}><SLink href={`#${map.get(s.id)}`} className="text-site-muted hover:text-site-primary">{s.navLabel}</SLink></li>)}
+            <li><SLink href="/login" className="text-site-muted hover:text-site-primary">Participant Sign in</SLink></li>
+            <li><SLink href="/login?tab=judge" className="text-site-muted hover:text-site-primary">Judge Console Login</SLink></li>
+          </ul>
         </div>
         <div>
           <h4 className="mb-3 font-heading text-sm font-bold uppercase tracking-wider text-site-fg">Contact</h4>
