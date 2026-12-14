@@ -82,6 +82,25 @@ export function RegisterForm({ event: e }: { event: OrgEvent }) {
   const [busy, setBusy] = useState(false);
   const setM = (i: number, k: keyof Member, v: string) => setMembers(members.map((m, j) => (j === i ? { ...m, [k]: v } : m)));
 
+  // Auto-prefill team name & accepted teammate when arriving from Smart Team Matching
+  useEffect(() => {
+    if (preview || typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const qTeam = sp.get("team")?.trim() || "";
+    const mateName = sp.get("mateName")?.trim() || "";
+    const mateEmail = sp.get("mateEmail")?.trim() || "";
+    if (qTeam) setTeam((prev) => prev || qTeam);
+    if ((mateName || mateEmail) && e.maxMembers > 1) {
+      setMembers((prev) => {
+        if (prev.length >= 2) return prev;
+        return [
+          prev[0] ?? blankMember(),
+          { name: mateName, email: mateEmail, phone: "", institution: "", studentId: "" },
+        ];
+      });
+    }
+  }, [preview, e.maxMembers]);
+
   // Auto-prefill leader details when a signed-in participant opens the form
   useEffect(() => {
     if (!authUser || preview) return;

@@ -7,9 +7,9 @@ import { baseTemplate, DEFAULT_THEME } from "./seed";
 import { SECTION_META } from "./schemas";
 import { PLAN_LIMITS } from "./types";
 import type {
-  Branding, CheckLevel, FooterConfig, JudgeInviteCheck, Member, Org, OrgEvent, Plan,
-  PortalParticipant, PortalSession, PreEvalReport, ProjectSubmission, Registration,
-  Section, SectionType, Snapshot, TeamRole,
+  AvailabilityMode, Branding, CheckLevel, FooterConfig, JudgeInviteCheck, Member, Org, OrgEvent, Plan,
+  PortalParticipant, PortalSession, PreEvalReport, ProjectSubmission, ProposalStatus, Registration,
+  Section, SectionType, Snapshot, TeamMatchingProfile, TeamMatchingState, TeamProposal, TeamRole,
 } from "./types";
 import { compressImage, slugify, uid, validateSlug } from "./utils";
 import { getStore, patchOrg, refresh } from "./store";
@@ -381,6 +381,118 @@ export async function setSubmissionStatus(submissionId: string, status: "submitt
 
 export async function deleteSubmission(submissionId: string): Promise<void> {
   unwrap(await supabase.rpc("ef_delete_submission", { p_submission_id: submissionId }));
+}
+
+// ---------------------------------------------------------------- smart team matching (Step 4)
+function mapMatchingProfile(r: any): TeamMatchingProfile {
+  const avail: AvailabilityMode =
+    r.availability === "part" || r.availability === "remote" ? r.availability : "full";
+  return {
+    id: r.id,
+    orgId: r.org_id,
+    eventId: r.event_id,
+    eventTitle: r.event_title,
+    userId: r.user_id,
+    email: r.email ?? null,
+    displayName: r.display_name ?? "",
+    institution: r.institution ?? "",
+    roleTitle: r.role_title ?? "",
+    skills: Array.isArray(r.skills) ? r.skills : [],
+    lookingFor: Array.isArray(r.looking_for) ? r.looking_for : [],
+    bio: r.bio ?? "",
+    githubUrl: r.github_url ?? "",
+    availability: avail,
+    isOpen: Boolean(r.is_open),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at ?? r.created_at,
+  };
+}
+
+function mapTeamProposal(r: any): TeamProposal {
+  const st: ProposalStatus =
+    r.status === "accepted" || r.status === "declined" || r.status === "withdrawn" ? r.status : "pending";
+  return {
+    id: r.id,
+    orgId: r.org_id,
+    eventId: r.event_id,
+    eventTitle: r.event_title,
+    senderUserId: r.sender_user_id,
+    senderName: r.sender_name ?? "",
+    senderEmail: r.sender_email ?? null,
+    receiverUserId: r.receiver_user_id,
+    receiverName: r.receiver_name ?? "",
+    receiverEmail: r.receiver_email ?? null,
+    proposedTeamName: r.proposed_team_name ?? "",
+    message: r.message ?? "",
+    status: st,
+    createdAt: r.created_at,
+    respondedAt: r.responded_at ?? null,
+  };
+}
+
+export async function getTeamMatchingState(slug: string): Promise<TeamMatchingState> {
+  const data = unwrap(await supabase.rpc("ef_team_matching_state", { p_slug: slug }));
+  return {
+    myProfiles: Array.isArray(data?.my_profiles) ? data.my_profiles.map(mapMatchingProfile) : [],
+    pool: Array.isArray(data?.pool) ? data.pool.map(mapMatchingProfile) : [],
+    proposals: Array.isArray(data?.proposals) ? data.proposals.map(mapTeamProposal) : [],
+  };
+}
+
+export async function upsertMatchingProfile(slug: string, i: {
+  eventId: string;
+  eventTitle: string;
+  roleTitle: string;
+  skills: string[];
+  lookingFor: string[];
+  bio: string;
+  githubUrl: string;
+  availability: AvailabilityMode;
+  isOpen: boolean;
+}): Promise<TeamMatchingProfile> {
+  if (!i.eventId) fail("Please choose an event.");
+  const r = unwrap(await supabase.rpc("ef_upsert_matching_profile", {
+    p_slug: slug,
+    p_event_id: i.eventId,
+    p_event_title: i.eventTitle,
+    p_role_title: i.roleTitle.trim(),
+    p_skills: i.skills.map((s) => s.trim()).filter(Boolean),
+    p_looking_for: i.lookingFor.map((s) => s.trim()).filter(Boolean),
+    p_bio: i.bio.trim(),
+    p_github_url: i.githubUrl.trim(),
+    p_availability: i.availability,
+    p_is_open: i.isOpen,
+  }));
+  return mapMatchingProfile(r);
+}
+
+export async function deleteMatchingProfile(profileId: string): Promise<void> {
+  unwrap(await supabase.rpc("ef_delete_matching_profile", { p_profile_id: profileId }));
+}
+
+export async function sendTeamProposal(slug: string, i: {
+  targetProfileId: string;
+  proposedTeamName: string;
+  message: string;
+}): Promise<TeamProposal> {
+  const r = unwrap(await supabase.rpc("ef_send_team_proposal", {
+    p_slug: slug,
+    p_target_profile_id: i.targetProfileId,
+    p_proposed_team_name: i.proposedTeamName.trim(),
+    p_message: i.message.trim(),
+  }));
+  return mapTeamProposal(r);
+}
+
+export async function respondTeamProposal(
+  proposalId: string,
+  action: "accepted" | "declined" | "withdrawn",
+): Promise<TeamProposal> {
+  const r = unwrap(await supabase.rpc("ef_respond_team_proposal", {
+    p_proposal_id: proposalId,
+    p_action: action,
+  }));
+  return mapTeamProposal(r);
 }
 
 // ---------------------------------------------------------------- branding & site (draft)

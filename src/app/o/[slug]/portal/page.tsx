@@ -10,6 +10,7 @@ import { PublicSiteLoader } from "@/components/site/PublicSiteLoader";
 import { QrTicketModal } from "@/components/site/QrTicketModal";
 import { SubmissionModal } from "@/components/site/SubmissionModal";
 import { CheckReportCard } from "@/components/site/CheckReportCard";
+import { TeamMatchingSection } from "@/components/site/TeamMatchingSection";
 import { SLink } from "@/components/site/ctx";
 import { getMyRegistrations, getMySubmissions, getPortalSession, logout, updateParticipantProfile } from "@/lib/api";
 import { useAuthUser, useMounted } from "@/lib/store";
@@ -420,16 +421,12 @@ function ParticipantPortalBody({ slug, snapshot }: { slug: string; snapshot: Sna
         )}
       </div>
 
-      {/* Upcoming Portal Module (Step 4) */}
-      <div className="rounded-site border border-site-fg/10 bg-site-surface p-5">
-        <div className="flex items-center gap-2 text-site-primary">
-          <Users size={18} />
-          <h3 className="font-heading text-base font-bold text-site-fg">Smart Team Matching</h3>
-        </div>
-        <p className="mt-1.5 text-sm text-site-muted">
-          Opt in with your skills and send/accept teammate proposals for competitions. (Coming in Step 4)
-        </p>
-      </div>
+      {/* Smart Team Matching (Step 4) */}
+      <TeamMatchingSection
+        slug={slug}
+        currentUserId={session.userId}
+        events={snapshot.events}
+      />
 
       {/* Open Events Quick Register */}
       <div className="rounded-site border border-site-fg/10 bg-site-surface p-6">

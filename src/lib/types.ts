@@ -213,6 +213,54 @@ export interface ProjectSubmission {
   updatedAt: string;
 }
 
+export type AvailabilityMode = "full" | "part" | "remote";
+
+export interface TeamMatchingProfile {
+  id: string;
+  orgId: string;
+  eventId: string;
+  eventTitle: string;
+  userId: string;
+  email?: string | null;
+  displayName: string;
+  institution: string;
+  roleTitle: string;
+  skills: string[];
+  lookingFor: string[];
+  bio: string;
+  githubUrl: string;
+  availability: AvailabilityMode;
+  isOpen: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ProposalStatus = "pending" | "accepted" | "declined" | "withdrawn";
+
+export interface TeamProposal {
+  id: string;
+  orgId: string;
+  eventId: string;
+  eventTitle: string;
+  senderUserId: string;
+  senderName: string;
+  senderEmail?: string | null;
+  receiverUserId: string;
+  receiverName: string;
+  receiverEmail?: string | null;
+  proposedTeamName: string;
+  message: string;
+  status: ProposalStatus;
+  createdAt: string;
+  respondedAt?: string | null;
+}
+
+export interface TeamMatchingState {
+  myProfiles: TeamMatchingProfile[];
+  pool: TeamMatchingProfile[];
+  proposals: TeamProposal[];
+}
+
 export interface Org {
   id: string;
   slug: string;
