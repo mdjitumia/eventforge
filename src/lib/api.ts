@@ -7,10 +7,11 @@ import { baseTemplate, DEFAULT_THEME } from "./seed";
 import { SECTION_META } from "./schemas";
 import { PLAN_LIMITS } from "./types";
 import type {
-  AvailabilityMode, Branding, CheckLevel, EventRubric, FooterConfig, JudgeInviteCheck, JudgeScore,
-  JudgeWorkbenchData, LeaderboardEntry, Member, Org, OrgEvent, OrgJudgingOverview, Plan, PortalParticipant,
-  PortalSession, PreEvalReport, ProjectSubmission, ProposalStatus, PublishedResult, Registration,
-  RubricCriterion, Section, SectionType, Snapshot, TeamMatchingProfile, TeamMatchingState, TeamProposal, TeamRole,
+  AvailabilityMode, Branding, CheckInOutcome, CheckInResult, CheckLevel, EventRubric, FooterConfig,
+  JudgeInviteCheck, JudgeScore, JudgeWorkbenchData, LeaderboardEntry, Member, Org, OrgEvent,
+  OrgJudgingOverview, Plan, PortalParticipant, PortalSession, PreEvalReport, ProjectSubmission,
+  ProposalStatus, PublishedResult, Registration, RubricCriterion, Section, SectionType, Snapshot,
+  TeamMatchingProfile, TeamMatchingState, TeamProposal, TeamRole,
 } from "./types";
 import { compressImage, slugify, uid, validateSlug } from "./utils";
 import { getStore, patchOrg, refresh } from "./store";
@@ -42,7 +43,7 @@ async function editDraft<T>(fn: (d: Snapshot, org: Org) => T): Promise<T> {
 }
 
 // ---------------------------------------------------------------- auth
-export async function signupOrg(i: { orgName: string; slug: string; ownerName: string; email: string; password: string }) {
+export async function signupOrg(i: { orgName: string; slug: string; ownerName: string; email: string; password: string; plan?: Plan }) {
   const email = i.email.trim().toLowerCase();
   const slug = i.slug.trim().toLowerCase();
   if (i.orgName.trim().length < 3) fail("Organization name must be at least 3 characters.");
@@ -60,6 +61,11 @@ export async function signupOrg(i: { orgName: string; slug: string; ownerName: s
   unwrap(await supabase.rpc("create_organization", {
     p_org_name: i.orgName.trim(), p_slug: slug, p_owner_name: i.ownerName.trim(), p_draft: baseTemplate(i.orgName.trim()),
   }));
+  if (i.plan && i.plan !== "free") {
+    try {
+      unwrap(await supabase.rpc("ef_set_initial_plan", { p_plan: i.plan }));
+    } catch { /* fallback to free if migration 007 not applied yet */ }
+  }
   await refresh();
 }
 
@@ -663,6 +669,83 @@ export async function getPublicLeaderboard(slug: string): Promise<PublishedResul
   const rows = unwrap(await supabase.rpc("ef_public_leaderboard", { p_slug: slug })) as any[];
   if (!Array.isArray(rows)) return [];
   return rows.map(mapPublishedResult);
+}
+
+// ---------------------------------------------------------------- event-day QR check-in (Step 7)
+export async function checkinTicket(code: string, options?: { orgId?: string; forceUndo?: boolean }): Promise<CheckInResult> {
+  const orgId = options?.orgId ?? activeOrg().id;
+  const r = unwrap(await supabase.rpc("ef_checkin_ticket", {
+    p_org_id: orgId,
+    p_code: code.trim(),
+    p_force_undo: Boolean(options?.forceUndo),
+  }));
+  const reg = r?.registration
+    ? {
+        id: r.registration.id,
+        eventId: r.registration.event_id,
+        eventTitle: r.registration.event_title,
+        teamName: r.registration.team_name,
+        members: Array.isArray(r.registration.members) ? r.registration.members : [],
+        status: r.registration.status,
+        ticketCode: r.registration.ticket_code ?? undefined,
+        checkedInAt: r.registration.checked_in_at ?? null,
+        checkedInBy: r.registration.checked_in_by ?? null,
+      }
+    : undefined;
+
+  if (reg && (r.outcome === "checked_in" || r.outcome === "undone")) {
+    try {
+      patchOrg(orgId, (o) => ({
+        ...o,
+        registrations: o.registrations.map((x) =>
+          x.id === reg.id
+            ? { ...x, checkedInAt: reg.checkedInAt ?? undefined, checkedInBy: reg.checkedInBy ?? undefined }
+            : x,
+        ),
+      }));
+    } catch { /* volunteer portal may not have owner org in store */ }
+  }
+
+  return {
+    outcome: (r?.outcome ?? "not_found") as CheckInOutcome,
+    message: String(r?.message ?? "Unknown check-in response."),
+    registration: reg,
+  };
+}
+
+export async function getVolunteerCheckinData(slug: string): Promise<{
+  orgId: string;
+  role: string;
+  registrations: Registration[];
+}> {
+  const r = unwrap(await supabase.rpc("ef_volunteer_checkin_data", { p_slug: slug }));
+  const list = Array.isArray(r?.registrations)
+    ? r.registrations.map((x: any) => ({
+        id: x.id,
+        eventId: x.event_id,
+        eventTitle: x.event_title,
+        teamName: x.team_name,
+        members: Array.isArray(x.members) ? x.members : [],
+        paymentMethod: x.payment_method ?? "",
+        senderNumber: x.sender_number ?? "",
+        txnId: x.txn_id ?? "",
+        amount: Number(x.amount ?? 0),
+        status: x.status,
+        ticketCode: x.ticket_code ?? undefined,
+        checkedInAt: x.checked_in_at ?? undefined,
+        checkedInBy: x.checked_in_by ?? undefined,
+        createdAt: x.created_at,
+      }))
+    : [];
+  return { orgId: r.org_id, role: r.role, registrations: list };
+}
+
+export async function toggleArchiveEvent(id: string, archived: boolean) {
+  await editDraft((d) => {
+    const e = d.events.find((x) => x.id === id) ?? fail("Event not found.");
+    e.archived = archived;
+    if (archived) e.registrationOpen = false;
+  });
 }
 
 // ---------------------------------------------------------------- branding & site (draft)

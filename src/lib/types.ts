@@ -84,6 +84,7 @@ export interface OrgEvent {
   registrationOpen: boolean;
   featured: boolean;
   isSample: boolean;
+  archived?: boolean;
 }
 
 export interface Snapshot {
@@ -336,6 +337,24 @@ export interface PublishedResult {
   announcement: string;
   rankings: LeaderboardEntry[];
   updatedAt: string;
+}
+
+export type CheckInOutcome = "checked_in" | "duplicate" | "unverified" | "not_found" | "undone";
+
+export interface CheckInResult {
+  outcome: CheckInOutcome;
+  message: string;
+  registration?: {
+    id: string;
+    eventId: string;
+    eventTitle: string;
+    teamName: string;
+    members: Member[];
+    status: Registration["status"];
+    ticketCode?: string;
+    checkedInAt?: string | null;
+    checkedInBy?: string | null;
+  };
 }
 
 export interface Org {

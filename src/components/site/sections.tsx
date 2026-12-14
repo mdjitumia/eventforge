@@ -136,7 +136,7 @@ function TextBlock({ d, id, alt }: { d: D; id: string; alt: boolean }) {
 // ------------------------------------------------------------------ Events
 function Events({ d, id, alt }: { d: D; id: string; alt: boolean }) {
   const { snapshot } = useSite();
-  const events = snapshot.events;
+  const events = snapshot.events.filter((e) => !e.archived);
   return (
     <Wrap id={id} alt={alt}>
       <Head kicker={d.kicker} heading={d.heading} subtitle={d.subtitle} />

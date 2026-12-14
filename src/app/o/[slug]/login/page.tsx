@@ -137,6 +137,8 @@ function PortalAuthCard({ slug, orgName, preview }: { slug: string; orgName: str
     if (res) {
       if (res.role === "owner") {
         router.push("/dashboard");
+      } else if (res.role === "volunteer") {
+        router.push(`/o/${slug}/checkin`);
       } else {
         router.push(`/o/${slug}/judge`);
       }
