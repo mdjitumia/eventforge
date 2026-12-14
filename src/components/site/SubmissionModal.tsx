@@ -142,7 +142,7 @@ export function SubmissionModal({
           </Field>
         </div>
 
-        <Field label="Project summary & architecture *" hint="Describe the problem, your solution, and key technical highlights (40+ chars recommended).">
+        <Field label="Project summary & architecture *" help="Describe the problem, your solution, and key technical highlights (40+ chars recommended).">
           <textarea
             className={inputCls + " min-h-[88px]"}
             value={summary}
@@ -153,7 +153,7 @@ export function SubmissionModal({
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="GitHub / Git repository URL" hint="Make sure the repository is Public so automated checks & judges can inspect it.">
+          <Field label="GitHub / Git repository URL" help="Make sure the repository is Public so automated checks & judges can inspect it.">
             <input
               className={inputCls}
               value={repoUrl}
@@ -161,7 +161,7 @@ export function SubmissionModal({
               placeholder="https://github.com/username/project-repo"
             />
           </Field>
-          <Field label="Live demo / deployment URL" hint="Optional public link (Vercel, Netlify, Render, etc.).">
+          <Field label="Live demo / deployment URL" help="Optional public link (Vercel, Netlify, Render, etc.).">
             <input
               className={inputCls}
               value={demoUrl}
@@ -172,7 +172,7 @@ export function SubmissionModal({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Demo / pitch video URL" hint="Optional YouTube, Loom, or Drive video link.">
+          <Field label="Demo / pitch video URL" help="Optional YouTube, Loom, or Drive video link.">
             <input
               className={inputCls}
               value={videoUrl}
@@ -180,7 +180,7 @@ export function SubmissionModal({
               placeholder="https://youtu.be/..."
             />
           </Field>
-          <Field label="Slides / documentation URL" hint="Optional Google Slides, Figma, or PDF link.">
+          <Field label="Slides / documentation URL" help="Optional Google Slides, Figma, or PDF link.">
             <input
               className={inputCls}
               value={slidesUrl}
@@ -190,7 +190,7 @@ export function SubmissionModal({
           </Field>
         </div>
 
-        <Field label="Tech stack tags" hint="Comma-separated technologies (e.g. Next.js, Supabase, Python, TensorFlow).">
+        <Field label="Tech stack tags" help="Comma-separated technologies (e.g. Next.js, Supabase, Python, TensorFlow).">
           <input
             className={inputCls}
             value={techInput}

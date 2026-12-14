@@ -756,7 +756,7 @@ export function TeamMatchingSection({
             ))}
           </div>
 
-          <Field label="Your skills (comma-separated)" hint="Tap chips below or type custom skills.">
+          <Field label="Your skills (comma-separated)" help="Tap chips below or type custom skills.">
             <input
               className={inputCls}
               value={pSkills}
@@ -777,7 +777,7 @@ export function TeamMatchingSection({
             ))}
           </div>
 
-          <Field label="Teammate skills you are looking for" hint="Used to compute mutual % compatibility scores.">
+          <Field label="Teammate skills you are looking for" help="Used to compute mutual % compatibility scores.">
             <input
               className={inputCls}
               value={pLooking}
