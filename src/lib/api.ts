@@ -7,8 +7,9 @@ import { baseTemplate, DEFAULT_THEME } from "./seed";
 import { SECTION_META } from "./schemas";
 import { PLAN_LIMITS } from "./types";
 import type {
-  Branding, FooterConfig, JudgeInviteCheck, Member, Org, OrgEvent, Plan,
-  PortalParticipant, PortalSession, Registration, Section, SectionType, Snapshot, TeamRole,
+  Branding, CheckLevel, FooterConfig, JudgeInviteCheck, Member, Org, OrgEvent, Plan,
+  PortalParticipant, PortalSession, PreEvalReport, ProjectSubmission, Registration,
+  Section, SectionType, Snapshot, TeamRole,
 } from "./types";
 import { compressImage, slugify, uid, validateSlug } from "./utils";
 import { getStore, patchOrg, refresh } from "./store";
@@ -285,6 +286,101 @@ export async function updateParticipantProfile(slug: string, i: {
     institution: r.institution ?? "",
     studentId: r.student_id ?? "",
   };
+}
+
+// ---------------------------------------------------------------- project submissions & pre-eval checks (Step 3)
+function mapSubmission(r: any): ProjectSubmission {
+  const rawReport = r.check_report && typeof r.check_report === "object" ? r.check_report : {};
+  const checkStatus: CheckLevel =
+    r.check_status === "pass" || r.check_status === "fail" ? r.check_status : "warn";
+  const checkReport: PreEvalReport = {
+    checkedAt: rawReport.checkedAt ?? r.updated_at ?? r.created_at ?? new Date().toISOString(),
+    score: Number(rawReport.score ?? r.check_score ?? 0),
+    status: rawReport.status === "pass" || rawReport.status === "fail" ? rawReport.status : checkStatus,
+    summary: rawReport.summary ?? "",
+    repoMeta: rawReport.repoMeta ?? undefined,
+    checks: Array.isArray(rawReport.checks) ? rawReport.checks : [],
+  };
+  return {
+    id: r.id,
+    orgId: r.org_id,
+    eventId: r.event_id,
+    eventTitle: r.event_title,
+    registrationId: r.registration_id,
+    teamName: r.team_name,
+    submittedByEmail: r.submitted_by_email ?? "",
+    title: r.title ?? "",
+    tagline: r.tagline ?? "",
+    summary: r.summary ?? "",
+    repoUrl: r.repo_url ?? "",
+    demoUrl: r.demo_url ?? "",
+    videoUrl: r.video_url ?? "",
+    slidesUrl: r.slides_url ?? "",
+    techStack: Array.isArray(r.tech_stack) ? r.tech_stack : [],
+    checkReport,
+    checkScore: Number(r.check_score ?? checkReport.score ?? 0),
+    checkStatus,
+    revision: Number(r.revision ?? 1),
+    status: r.status === "flagged" ? "flagged" : "submitted",
+    createdAt: r.created_at,
+    updatedAt: r.updated_at ?? r.created_at,
+  };
+}
+
+export async function getMySubmissions(slug: string): Promise<ProjectSubmission[]> {
+  const rows = unwrap(await supabase.rpc("ef_my_submissions", { p_slug: slug })) as any[];
+  if (!Array.isArray(rows)) return [];
+  return rows.map(mapSubmission);
+}
+
+export async function upsertSubmission(slug: string, i: {
+  registrationId: string;
+  title: string;
+  tagline: string;
+  summary: string;
+  repoUrl: string;
+  demoUrl: string;
+  videoUrl: string;
+  slidesUrl: string;
+  techStack: string[];
+  checkReport: PreEvalReport;
+}): Promise<ProjectSubmission> {
+  if (i.title.trim().length < 3) fail("Project title must be at least 3 characters.");
+  const r = unwrap(await supabase.rpc("ef_upsert_submission", {
+    p_slug: slug,
+    p_registration_id: i.registrationId,
+    p_title: i.title.trim(),
+    p_tagline: i.tagline.trim(),
+    p_summary: i.summary.trim(),
+    p_repo_url: i.repoUrl.trim(),
+    p_demo_url: i.demoUrl.trim(),
+    p_video_url: i.videoUrl.trim(),
+    p_slides_url: i.slidesUrl.trim(),
+    p_tech_stack: i.techStack.map((t) => t.trim()).filter(Boolean),
+    p_check_report: i.checkReport,
+    p_check_score: i.checkReport.score,
+    p_check_status: i.checkReport.status,
+  }));
+  return mapSubmission(r);
+}
+
+export async function getOrgSubmissions(orgId?: string): Promise<ProjectSubmission[]> {
+  const id = orgId ?? activeOrg().id;
+  const rows = unwrap(await supabase.rpc("ef_org_submissions", { p_org_id: id })) as any[];
+  if (!Array.isArray(rows)) return [];
+  return rows.map(mapSubmission);
+}
+
+export async function setSubmissionStatus(submissionId: string, status: "submitted" | "flagged"): Promise<ProjectSubmission> {
+  const r = unwrap(await supabase.rpc("ef_set_submission_status", {
+    p_submission_id: submissionId,
+    p_status: status,
+  }));
+  return mapSubmission(r);
+}
+
+export async function deleteSubmission(submissionId: string): Promise<void> {
+  unwrap(await supabase.rpc("ef_delete_submission", { p_submission_id: submissionId }));
 }
 
 // ---------------------------------------------------------------- branding & site (draft)

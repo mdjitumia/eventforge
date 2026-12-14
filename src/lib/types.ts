@@ -154,6 +154,65 @@ export interface JudgeInviteCheck {
   reason?: string;
 }
 
+export type CheckLevel = "pass" | "warn" | "fail";
+
+export interface PreEvalCheckItem {
+  id: string;
+  label: string;
+  status: CheckLevel;
+  detail: string;
+  points: number;
+  maxPoints: number;
+}
+
+export interface PreEvalRepoMeta {
+  provider: "github" | "gitlab" | "other";
+  fullName?: string;
+  language?: string | null;
+  defaultBranch?: string;
+  stars?: number;
+  sizeKb?: number;
+  pushedAt?: string;
+  license?: string | null;
+  isFork?: boolean;
+  hasReadme?: boolean;
+  readmeBytes?: number;
+}
+
+export interface PreEvalReport {
+  checkedAt: string;
+  score: number;
+  status: CheckLevel;
+  summary: string;
+  repoMeta?: PreEvalRepoMeta;
+  checks: PreEvalCheckItem[];
+}
+
+export interface ProjectSubmission {
+  id: string;
+  orgId: string;
+  eventId: string;
+  eventTitle: string;
+  registrationId: string;
+  teamName: string;
+  submittedByEmail: string;
+  title: string;
+  tagline: string;
+  summary: string;
+  repoUrl: string;
+  demoUrl: string;
+  videoUrl: string;
+  slidesUrl: string;
+  techStack: string[];
+  checkReport: PreEvalReport;
+  checkScore: number;
+  checkStatus: CheckLevel;
+  revision: number;
+  status: "submitted" | "flagged";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Org {
   id: string;
   slug: string;
