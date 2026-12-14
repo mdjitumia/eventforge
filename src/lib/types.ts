@@ -261,6 +261,52 @@ export interface TeamMatchingState {
   proposals: TeamProposal[];
 }
 
+export interface RubricCriterion {
+  id: string;
+  label: string;
+  description: string;
+  maxScore: number;
+}
+
+export interface EventRubric {
+  eventId: string;
+  criteria: RubricCriterion[];
+  updatedAt?: string;
+}
+
+export interface JudgeScore {
+  id: string;
+  orgId: string;
+  eventId: string;
+  submissionId: string;
+  registrationId: string;
+  judgeUserId: string;
+  judgeEmail: string;
+  judgeName: string;
+  criteriaScores: Record<string, number>;
+  totalScore: number;
+  maxPossible: number;
+  feedback: string;
+  isLocked: boolean;
+  lockedAt?: string | null;
+  unlockedBy?: string | null;
+  unlockedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JudgeWorkbenchData {
+  submissions: ProjectSubmission[];
+  rubrics: EventRubric[];
+  myScores: JudgeScore[];
+}
+
+export interface OrgJudgingOverview {
+  submissions: ProjectSubmission[];
+  rubrics: EventRubric[];
+  scores: JudgeScore[];
+}
+
 export interface Org {
   id: string;
   slug: string;

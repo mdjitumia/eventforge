@@ -7,9 +7,10 @@ import { baseTemplate, DEFAULT_THEME } from "./seed";
 import { SECTION_META } from "./schemas";
 import { PLAN_LIMITS } from "./types";
 import type {
-  AvailabilityMode, Branding, CheckLevel, FooterConfig, JudgeInviteCheck, Member, Org, OrgEvent, Plan,
-  PortalParticipant, PortalSession, PreEvalReport, ProjectSubmission, ProposalStatus, Registration,
-  Section, SectionType, Snapshot, TeamMatchingProfile, TeamMatchingState, TeamProposal, TeamRole,
+  AvailabilityMode, Branding, CheckLevel, EventRubric, FooterConfig, JudgeInviteCheck, JudgeScore,
+  JudgeWorkbenchData, Member, Org, OrgEvent, OrgJudgingOverview, Plan, PortalParticipant, PortalSession,
+  PreEvalReport, ProjectSubmission, ProposalStatus, Registration, RubricCriterion, Section, SectionType,
+  Snapshot, TeamMatchingProfile, TeamMatchingState, TeamProposal, TeamRole,
 } from "./types";
 import { compressImage, slugify, uid, validateSlug } from "./utils";
 import { getStore, patchOrg, refresh } from "./store";
@@ -493,6 +494,101 @@ export async function respondTeamProposal(
     p_action: action,
   }));
   return mapTeamProposal(r);
+}
+
+// ---------------------------------------------------------------- judging workbench & rubrics (Step 5)
+function mapEventRubric(r: any): EventRubric {
+  const criteria: RubricCriterion[] = Array.isArray(r.criteria)
+    ? r.criteria.map((c: any, idx: number) => ({
+        id: String(c.id || `crit_${idx + 1}`),
+        label: String(c.label || `Criterion ${idx + 1}`),
+        description: String(c.description || ""),
+        maxScore: Math.max(1, Number(c.maxScore ?? c.max_score ?? 25)),
+      }))
+    : [];
+  return {
+    eventId: r.event_id,
+    criteria,
+    updatedAt: r.updated_at ?? undefined,
+  };
+}
+
+function mapJudgeScore(r: any): JudgeScore {
+  return {
+    id: r.id,
+    orgId: r.org_id,
+    eventId: r.event_id,
+    submissionId: r.submission_id,
+    registrationId: r.registration_id,
+    judgeUserId: r.judge_user_id,
+    judgeEmail: r.judge_email ?? "",
+    judgeName: r.judge_name ?? "",
+    criteriaScores: r.criteria_scores && typeof r.criteria_scores === "object" ? r.criteria_scores : {},
+    totalScore: Number(r.total_score ?? 0),
+    maxPossible: Number(r.max_possible ?? 100),
+    feedback: r.feedback ?? "",
+    isLocked: Boolean(r.is_locked),
+    lockedAt: r.locked_at ?? null,
+    unlockedBy: r.unlocked_by ?? null,
+    unlockedAt: r.unlocked_at ?? null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at ?? r.created_at,
+  };
+}
+
+export async function getJudgeWorkbenchData(slug: string): Promise<JudgeWorkbenchData> {
+  const data = unwrap(await supabase.rpc("ef_judge_workbench_data", { p_slug: slug }));
+  return {
+    submissions: Array.isArray(data?.submissions) ? data.submissions.map(mapSubmission) : [],
+    rubrics: Array.isArray(data?.rubrics) ? data.rubrics.map(mapEventRubric) : [],
+    myScores: Array.isArray(data?.my_scores) ? data.my_scores.map(mapJudgeScore) : [],
+  };
+}
+
+export async function saveJudgeScore(slug: string, i: {
+  submissionId: string;
+  criteriaScores: Record<string, number>;
+  totalScore: number;
+  maxPossible: number;
+  feedback: string;
+  lock: boolean;
+}): Promise<JudgeScore> {
+  const r = unwrap(await supabase.rpc("ef_save_judge_score", {
+    p_slug: slug,
+    p_submission_id: i.submissionId,
+    p_criteria_scores: i.criteriaScores,
+    p_total_score: i.totalScore,
+    p_max_possible: i.maxPossible,
+    p_feedback: i.feedback.trim(),
+    p_lock: i.lock,
+  }));
+  return mapJudgeScore(r);
+}
+
+export async function getOrgJudgingOverview(orgId?: string): Promise<OrgJudgingOverview> {
+  const id = orgId ?? activeOrg().id;
+  const data = unwrap(await supabase.rpc("ef_org_judging_overview", { p_org_id: id }));
+  return {
+    submissions: Array.isArray(data?.submissions) ? data.submissions.map(mapSubmission) : [],
+    rubrics: Array.isArray(data?.rubrics) ? data.rubrics.map(mapEventRubric) : [],
+    scores: Array.isArray(data?.scores) ? data.scores.map(mapJudgeScore) : [],
+  };
+}
+
+export async function saveEventRubric(eventId: string, criteria: RubricCriterion[], orgId?: string): Promise<EventRubric> {
+  const id = orgId ?? activeOrg().id;
+  if (!criteria.length) fail("Add at least one rubric criterion.");
+  const r = unwrap(await supabase.rpc("ef_upsert_event_rubric", {
+    p_org_id: id,
+    p_event_id: eventId,
+    p_criteria: criteria,
+  }));
+  return mapEventRubric(r);
+}
+
+export async function unlockJudgeScore(scoreId: string): Promise<JudgeScore> {
+  const r = unwrap(await supabase.rpc("ef_unlock_judge_score", { p_score_id: scoreId }));
+  return mapJudgeScore(r);
 }
 
 // ---------------------------------------------------------------- branding & site (draft)

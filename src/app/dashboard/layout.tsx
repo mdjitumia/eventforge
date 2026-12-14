@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import { CalendarDays, ClipboardList, FolderGit2, LayoutDashboard, Layers, Palette, Rocket, Users } from "lucide-react";
+import { CalendarDays, ClipboardList, FolderGit2, Gavel, LayoutDashboard, Layers, Palette, Rocket, Users } from "lucide-react";
 import { Guard, PanelShell, type NavItem } from "@/components/panel/PanelShell";
 import { useCurrentOrg } from "@/lib/store";
 
@@ -11,6 +11,7 @@ const nav: NavItem[] = [
   { href: "/dashboard/events", label: "Events", icon: CalendarDays },
   { href: "/dashboard/registrations", label: "Registrations", icon: ClipboardList },
   { href: "/dashboard/submissions", label: "Submissions", icon: FolderGit2 },
+  { href: "/dashboard/judging", label: "Judging", icon: Gavel },
   { href: "/dashboard/team", label: "Team & Judges", icon: Users },
   { href: "/dashboard/publish", label: "Publish & Export", icon: Rocket },
 ];
